@@ -1,0 +1,20 @@
+# Render.com Blueprint — 猫屎宝POS 一键云端部署
+# 在 Render 上点 "New → Blueprint" 连接你的 GitHub 仓库即可自动部署
+
+services:
+  - type: web
+    name: maoshibao-pos
+    env: node
+    region: singapore  # 亚洲区域，延迟最低
+    plan: free         # 免费套餐
+    buildCommand: npm install
+    startCommand: node server.js
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: NODE_ENV
+        value: "production"
+    disk:
+      name: data
+      mountPath: /opt/render/project/src/data
+      sizeGB: 1

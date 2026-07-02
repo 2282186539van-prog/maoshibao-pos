@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>猫屎宝POS - 设备连接</title>
+<style>
+:root{--p:#ff9a9e;--s:#fad0c4;--t:#5d4037;--bg:#fdfbf7}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI','Microsoft YaHei',sans-serif;background:var(--bg);color:var(--t);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+.card{background:#fff;border-radius:20px;box-shadow:0 8px 40px rgba(255,154,158,.2);padding:40px 30px;max-width:500px;width:100%;text-align:center}
+h1{font-size:2em;margin-bottom:5px}h2{font-size:1.1em;color:#999;margin-bottom:25px;font-weight:400}
+.qr-box{background:#fff;border:3px dashed var(--p);border-radius:16px;padding:20px;display:inline-block;margin:15px 0}
+.qr-box img{display:block;width:200px;height:200px}
+.url-box{background:#f5f5f5;padding:14px 20px;border-radius:12px;font-family:monospace;font-size:1.1em;color:#e91e63;word-break:break-all;margin:15px 0;user-select:all;cursor:pointer}
+.steps{text-align:left;margin:25px 0;background:#fff5f5;border-radius:12px;padding:20px}
+.steps h3{color:var(--p);margin-bottom:12px}
+.steps ol{padding-left:20px;line-height:2}
+.steps li{font-size:.95em}
+.note{font-size:.8em;color:#999;margin-top:20px;line-height:1.6}
+.btn{display:inline-block;background:var(--p);color:#fff;padding:12px 30px;border-radius:25px;text-decoration:none;font-weight:600;margin:10px 5px;transition:all .2s}
+.btn:hover{transform:translateY(-2px);box-shadow:0 4px 12px rgba(255,154,158,.4)}
+.btn-o{background:#fff;color:var(--p);border:2px solid var(--p)}
+.status{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border-radius:20px;font-size:.85em;margin:10px 0}
+.status.on{background:#e8f5e9;color:#2e7d32}
+.status.off{background:#ffebee;color:#c62828}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+.dot.on{background:#4caf50}.dot.off{background:#f44336}
+.devices{margin-top:15px}
+@media(max-width:500px){.card{padding:25px 18px}h1{font-size:1.5em}.qr-box img{width:150px;height:150px}}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>🐱 猫屎宝 POS</h1>
+  <h2>平板/手机连接向导</h2>
+
+  <div class="status" id="statusBox">
+    <span class="dot" id="statusDot"></span>
+    <span id="statusText">检测服务中...</span>
+  </div>
+
+  <p style="margin:15px 0;font-size:.95em">
+    <strong>在平板浏览器中打开以下地址</strong><br>
+    <small style="color:#999">或扫描二维码自动打开</small>
+  </p>
+
+  <div class="qr-box" id="qrBox">
+    <img id="qrImg" src="" alt="QR Code">
+  </div>
+
+  <div class="url-box" id="urlBox" onclick="copyUrl()" title="点击复制">
+    加载中...
+  </div>
+
+  <div class="steps">
+    <h3>📲 平板连接步骤</h3>
+    <ol>
+      <li>确保平板与电脑<strong>连接同一WiFi</strong></li>
+      <li>用平板扫描上方<strong>二维码</strong>，或手动输入地址</li>
+      <li>打开后浏览器会提示"<strong>添加到主屏幕</strong>" → 点击安装</li>
+      <li>主屏幕出现 🐱 图标，点击即可以App模式运行</li>
+      <li>两台平板都这样操作，数据<strong>自动同步</strong></li>
+    </ol>
+  </div>
+
+  <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+    <a class="btn" id="openBtn" href="#" target="_blank">📱 打开POS系统</a>
+    <button class="btn btn-o" onclick="copyUrl()">📋 复制地址</button>
+  </div>
+
+  <div class="note">
+    ⚠️ <strong>重要</strong>：电脑端必须保持服务器运行，平板才能使用<br>
+    💡 所有设备共享同一个数据库，下单/库存/统计实时同步<br>
+    🖨️ 打印机需连接支持蓝牙的Android平板（Chrome浏览器）
+  </div>
+</div>
+
+<script>
+(async function(){
+  // 获取当前访问的地址来确定服务器IP
+  var origin = window.location.origin;
+  var apiBase = origin;
+
+  // 尝试连接后端
+  try{
+    var resp = await fetch(apiBase + '/api/health');
+    var data = await resp.json();
+    document.getElementById('statusText').textContent = '服务器在线 ✅';
+    document.getElementById('statusBox').className = 'status on';
+    document.getElementById('statusDot').className = 'dot on';
+  }catch(e){
+    document.getElementById('statusText').textContent = '服务器未连接 ❌';
+    document.getElementById('statusBox').className = 'status off';
+    document.getElementById('statusDot').className = 'dot off';
+  }
+
+  // 生成URL和QR码
+  var url = origin + '/';
+  document.getElementById('urlBox').textContent = url;
+  document.getElementById('openBtn').href = url;
+  document.getElementById('qrImg').src = 
+    'https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=' + encodeURIComponent(url);
+
+  // 如果QR码加载失败，隐藏图片框
+  document.getElementById('qrImg').onerror = function(){
+    document.getElementById('qrBox').innerHTML = 
+      '<div style="padding:30px;color:#999">📷<br>二维码加载失败<br><small>请手动输入上方地址</small></div>';
+  };
+})();
+
+function copyUrl(){
+  var url = document.getElementById('urlBox').textContent;
+  if(navigator.clipboard){
+    navigator.clipboard.writeText(url).then(function(){
+      alert('地址已复制！\n\n' + url + '\n\n在平板浏览器中粘贴打开');
+    });
+  }else{
+    // Fallback
+    var ta = document.createElement('textarea');
+    ta.value = url; ta.style.position='fixed'; ta.style.left='-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    alert('地址已复制！\n\n' + url);
+  }
+}
+</script>
+</body>
+</html>

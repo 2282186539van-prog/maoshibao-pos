@@ -1,0 +1,16 @@
+{
+  "name": "maoshibao-pos",
+  "version": "2.1.0",
+  "description": "猫屎宝POS系统 — 支持云端部署",
+  "main": "server.js",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.0",
+    "sql.js": "^1.12.0"
+  }
+}

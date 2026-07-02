@@ -1,0 +1,28 @@
+# Node.js
+node_modules/
+
+# Android / Capacitor (not needed for Render)
+android/
+capacitor.config.json
+*.apk
+
+# IDE & temp
+.kunsdd/
+original/
+*.placeholder
+
+# Windows scripts (not needed on Render)
+setup.bat
+start.bat
+start-backend.bat
+
+# Root Capacitor deps (Render uses backend/package.json)
+# These are in root, but backend/ has its own
+/package.json
+/package-lock.json
+
+# Database (generated at runtime)
+backend/data/*.db
+
+# Local config
+backend/config.json
