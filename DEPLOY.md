@@ -25,18 +25,15 @@
 - 在GitHub新建仓库，如 `maoshibao-pos`
 - 把本目录所有文件上传到仓库
 
-### 3. 在 Render 部署
+### 3. 在 Render 部署（云端互通版）
 - 打开 https://dashboard.render.com
-- 点击 **New → Web Service**
-- 连接你的 GitHub 仓库
-- 配置：
-  - **Name**: maoshibao-pos（随意）
-  - **Region**: Singapore（亚洲）
-  - **Branch**: main
-  - **Build Command**: `npm install`
-  - **Start Command**: `node server.js`
-  - **Plan**: Free
-- 点击 **Create Web Service**
+- 点击 **New → Blueprint**（会自动读取仓库里的 render.yaml）
+- 连接你的 GitHub 仓库，一键部署（已配置：Root Directory = backend、Start = node server.js）
+- 部署后添加数据库环境变量（**必须做**，否则启动失败）：
+  - Environment → Environment Variables：
+    - `TURSO_URL` = 你的 Turso 数据库地址（libsql://maoshibao-pos-xxx.turso.io）
+    - `TURSO_AUTH_TOKEN` = Turso 数据库 token
+- 点击 **Create Web Service** / 重新部署
 
 ### 4. 获取你的云端地址
 部署完成后（约3-5分钟），Render会给你一个地址：

@@ -1,5 +1,10 @@
-# Render.com Blueprint — 猫屎宝POS 一键云端部署
-# 在 Render 上点 "New → Blueprint" 连接你的 GitHub 仓库即可自动部署
+# Render.com Blueprint — 猫屎宝POS 云端互通版
+# 在 Render 上点 "New → Blueprint" 连接 GitHub 仓库即可自动部署。
+#
+# ⚠️ 部署后必须在 Render 控制台添加两个环境变量（勿提交到公开仓库）：
+#   Environment → Environment Variables → Add Environment Variable
+#     TURSO_URL        = libsql://maoshibao-pos-xxx.turso.io   （你的 Turso 数据库地址）
+#     TURSO_AUTH_TOKEN = <Turso 数据库访问 token>
 
 services:
   - type: web
@@ -7,14 +12,8 @@ services:
     env: node
     region: singapore  # 亚洲区域，延迟最低
     plan: free         # 免费套餐
+    rootDir: backend   # 使用 backend/ 目录的 package.json
     buildCommand: npm install
     startCommand: node server.js
-    envVars:
-      - key: PORT
-        value: "10000"
-      - key: NODE_ENV
-        value: "production"
-    disk:
-      name: data
-      mountPath: /opt/render/project/src/data
-      sizeGB: 1
+    healthCheckPath: /api/health
+    autoDeploy: true

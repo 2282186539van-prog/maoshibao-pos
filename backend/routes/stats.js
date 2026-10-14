@@ -3,18 +3,16 @@ const router = express.Router();
 const { queryAll, queryOne } = require('../db');
 
 // 获取日统计
-router.get('/daily', (req, res) => {
+router.get('/daily', async (req, res) => {
   try {
     const date = req.query.date || new Date().toISOString().split('T')[0];
 
-    // 获取每个商品的日统计
-    const productStats = queryAll(
+    const productStats = await queryAll(
       'SELECT * FROM daily_stats WHERE date = ? ORDER BY total_amount DESC',
       [date]
     );
 
-    // 获取当日汇总
-    const summary = queryOne(`
+    const summary = await queryOne(`
       SELECT
         COUNT(DISTINCT o.id) as order_count,
         COALESCE(SUM(o.total), 0) as total_revenue,
@@ -24,8 +22,7 @@ router.get('/daily', (req, res) => {
       WHERE ds.date = ?
     `, [date]);
 
-    // 获取当日订单列表
-    const orders = queryAll(
+    const orders = await queryAll(
       "SELECT id, order_no, total, status, payment_method, created_at FROM orders WHERE date(created_at) = ? ORDER BY created_at DESC",
       [date]
     );
@@ -49,15 +46,14 @@ router.get('/daily', (req, res) => {
 });
 
 // 获取日期范围统计
-router.get('/range', (req, res) => {
+router.get('/range', async (req, res) => {
   try {
     const { from, to } = req.query;
     if (!from || !to) {
       return res.status(400).json({ success: false, error: '请提供from和to日期参数' });
     }
 
-    // 每日汇总
-    const dailySummary = queryAll(`
+    const dailySummary = await queryAll(`
       SELECT
         date,
         COUNT(DISTINCT o.id) as order_count,
@@ -70,8 +66,7 @@ router.get('/range', (req, res) => {
       ORDER BY ds.date DESC
     `, [from, to]);
 
-    // 按商品汇总
-    const productSummary = queryAll(`
+    const productSummary = await queryAll(`
       SELECT
         product_id,
         product_name,
@@ -83,8 +78,7 @@ router.get('/range', (req, res) => {
       ORDER BY total_amount DESC
     `, [from, to]);
 
-    // 总计
-    const grandTotal = queryOne(`
+    const grandTotal = await queryOne(`
       SELECT
         COUNT(DISTINCT ds.date) as total_days,
         COALESCE(SUM(ds.total_amount), 0) as total_revenue,
@@ -109,16 +103,16 @@ router.get('/range', (req, res) => {
 });
 
 // 获取今日实时统计
-router.get('/today', (req, res) => {
+router.get('/today', async (req, res) => {
   try {
     const today = new Date().toISOString().split('T')[0];
 
-    const orderCountResult = queryOne(
+    const orderCountResult = await queryOne(
       "SELECT COUNT(*) as count FROM orders WHERE date(created_at) = ?",
       [today]
     );
 
-    const revenueResult = queryOne(
+    const revenueResult = await queryOne(
       "SELECT COALESCE(SUM(total), 0) as total FROM orders WHERE date(created_at) = ?",
       [today]
     );

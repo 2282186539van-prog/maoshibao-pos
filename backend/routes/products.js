@@ -1,9 +1,10 @@
 const express = require('express');
 const router = express.Router();
 const { queryAll, queryOne, execute, transaction, saveToDisk } = require('../db');
+const events = require('../events');
 
 // 获取所有商品
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   try {
     const { category, subCategory, search } = req.query;
     let sql = 'SELECT * FROM products WHERE 1=1';
@@ -12,7 +13,7 @@ router.get('/', (req, res) => {
     if (subCategory) { sql += ' AND sub_category = ?'; params.push(subCategory); }
     if (search) { sql += ' AND name LIKE ?'; params.push(`%${search}%`); }
     sql += ' ORDER BY id DESC';
-    const products = queryAll(sql, params);
+    const products = await queryAll(sql, params);
     res.json({ success: true, data: products });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -20,9 +21,9 @@ router.get('/', (req, res) => {
 });
 
 // 获取单个商品
-router.get('/:id', (req, res) => {
+router.get('/:id', async (req, res) => {
   try {
-    const product = queryOne('SELECT * FROM products WHERE id = ?', [req.params.id]);
+    const product = await queryOne('SELECT * FROM products WHERE id = ?', [req.params.id]);
     if (!product) return res.status(404).json({ success: false, error: '商品不存在' });
     res.json({ success: true, data: product });
   } catch (err) {
@@ -31,14 +32,15 @@ router.get('/:id', (req, res) => {
 });
 
 // 创建商品
-router.post('/', (req, res) => {
+router.post('/', async (req, res) => {
   try {
-    const { name, category, subCategory, imageUrl, price, stock } = req.body;
-    const result = execute(
-      'INSERT INTO products (name, category, sub_category, image_url, price, stock) VALUES (?, ?, ?, ?, ?, ?)',
-      [name, category, subCategory || '', imageUrl || '', price, stock]
+    const { name, category, subCategory, imageUrl, price, stock, tags } = req.body;
+    const result = await execute(
+      'INSERT INTO products (name, category, sub_category, image_url, price, stock, tags) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [name, category, subCategory || '', imageUrl || '', price, stock, tags || '']
     );
     saveToDisk();
+    events.broadcast('products_changed');
     res.json({ success: true, data: { id: result.lastInsertRowid } });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -46,20 +48,22 @@ router.post('/', (req, res) => {
 });
 
 // 更新商品
-router.put('/:id', (req, res) => {
+router.put('/:id', async (req, res) => {
   try {
-    const existing = queryOne('SELECT * FROM products WHERE id = ?', [req.params.id]);
+    const existing = await queryOne('SELECT * FROM products WHERE id = ?', [req.params.id]);
     if (!existing) return res.status(404).json({ success: false, error: '商品不存在' });
-    const { name, category, subCategory, imageUrl, price, stock } = req.body;
-    execute(
-      `UPDATE products SET name=?, category=?, sub_category=?, image_url=?, price=?, stock=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
+    const { name, category, subCategory, imageUrl, price, stock, tags } = req.body;
+    await execute(
+      `UPDATE products SET name=?, category=?, sub_category=?, image_url=?, price=?, stock=?, tags=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
       [
         name ?? existing.name, category ?? existing.category,
         subCategory ?? existing.sub_category, imageUrl ?? existing.image_url,
-        price ?? existing.price, stock ?? existing.stock, req.params.id
+        price ?? existing.price, stock ?? existing.stock,
+        tags ?? existing.tags ?? '', req.params.id
       ]
     );
     saveToDisk();
+    events.broadcast('products_changed');
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -67,10 +71,11 @@ router.put('/:id', (req, res) => {
 });
 
 // 删除商品
-router.delete('/:id', (req, res) => {
+router.delete('/:id', async (req, res) => {
   try {
-    execute('DELETE FROM products WHERE id = ?', [req.params.id]);
+    await execute('DELETE FROM products WHERE id = ?', [req.params.id]);
     saveToDisk();
+    events.broadcast('products_changed');
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -78,29 +83,29 @@ router.delete('/:id', (req, res) => {
 });
 
 // 批量同步商品
-router.post('/sync', (req, res) => {
+router.post('/sync', async (req, res) => {
   try {
     const { products } = req.body;
     if (!Array.isArray(products)) return res.status(400).json({ success: false, error: 'products必须为数组' });
 
-    transaction(() => {
+    await transaction(async () => {
       for (const p of products) {
-        // 先检查是否存在
-        const existing = queryOne('SELECT id FROM products WHERE id = ?', [p.id]);
+        const existing = await queryOne('SELECT id FROM products WHERE id = ?', [p.id]);
         if (existing) {
-          execute(
-            'UPDATE products SET name=?, category=?, sub_category=?, image_url=?, price=?, stock=?, updated_at=CURRENT_TIMESTAMP WHERE id=?',
-            [p.name, p.category, p.subCategory || '', p.imageUrl || '', p.price, p.stock, p.id]
+          await execute(
+            'UPDATE products SET name=?, category=?, sub_category=?, image_url=?, price=?, stock=?, tags=?, updated_at=CURRENT_TIMESTAMP WHERE id=?',
+            [p.name, p.category, p.subCategory || '', p.imageUrl || '', p.price, p.stock, p.tags || '', p.id]
           );
         } else {
-          execute(
-            'INSERT INTO products (id, name, category, sub_category, image_url, price, stock) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [p.id, p.name, p.category, p.subCategory || '', p.imageUrl || '', p.price, p.stock]
+          await execute(
+            'INSERT INTO products (id, name, category, sub_category, image_url, price, stock, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [p.id, p.name, p.category, p.subCategory || '', p.imageUrl || '', p.price, p.stock, p.tags || '']
           );
         }
       }
     });
 
+    events.broadcast('products_changed');
     res.json({ success: true, message: `同步了 ${products.length} 个商品` });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });

@@ -46,6 +46,7 @@ body{font-family:'Segoe UI','Microsoft YaHei',sans-serif;background:var(--bg);co
 .btn-d{background:#f44336;color:#fff}.btn-d:hover{background:#d32f2f}
 .btn-s{background:#4caf50;color:#fff}.btn-s:hover{background:#388e3c}
 .btn-sm{padding:6px 12px;font-size:.8em;border-radius:16px}
+.tag-btn{display:inline-block;padding:5px 14px;border-radius:14px;font-size:.8em;cursor:pointer;background:#f0f0f0;color:var(--t);border:none;transition:all .2s}.tag-btn:hover{background:var(--p);color:#fff}.tag-btn.ac{background:var(--p);color:#fff;font-weight:600}
 .btn-print-sm{background:#fff3e0;color:#e65100;border:1px solid #ffcc80}
 .add-to-cart-btn{min-width:36px;min-height:36px}
 .qty-btn{min-width:32px;min-height:32px}
@@ -249,6 +250,7 @@ tr:hover{background:#fff5f5}
 </div>
 <div style="flex:1">
 <input class="search-box" id="searchInput" placeholder="🔍 搜索商品..." oninput="renderProducts()">
+<div class="tag-bar" id="tagBar" style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;min-height:10px"></div>
 <div class="pg" id="productGrid"></div>
 </div>
 </div>
@@ -281,6 +283,7 @@ tr:hover{background:#fff5f5}
 <label>到:</label><input type="date" id="statsTo">
 <button class="btn btn-sm btn-p" onclick="loadRangeStats()">范围查询</button>
 <button class="btn btn-sm btn-s" onclick="loadTodayStats()">今日实时</button>
+<button class="btn btn-sm btn-o" onclick="exportStatsCSV()" style="margin-left:8px">📥 导出CSV</button>
 </div>
 <div class="stats-summary">
 <div class="stat-card"><div class="stat-card-val" id="statOrders">-</div><div class="stat-card-label">📦 订单数</div></div>
@@ -420,7 +423,11 @@ tr:hover{background:#fff5f5}
 </div>
 <div class="form-row">
 <div class="form-group"><label>库存</label><input id="peStock" type="number"></div>
-<div class="form-group"><label>图片URL</label><input id="peImg" placeholder="可选"></div>
+<div class="form-group"><label>标签 (逗号分隔)</label><input id="peTags" placeholder="例如: 刀宗,剑三"></div>
+</div>
+<div class="form-row">
+<div class="form-group"><label>商品图片</label><input type="file" id="peImgFile" accept="image/*" onchange="previewProductImg()" style="font-size:.85em"><img id="peImgPreview" style="max-width:80px;max-height:80px;display:none;margin-top:4px;border-radius:6px;border:2px solid var(--p)"></div>
+<div></div>
 </div>
 <input type="hidden" id="peId">
 <div class="modal-actions">
@@ -448,17 +455,19 @@ tr:hover{background:#fff5f5}
 <!-- Printer Panel Modal -->
 <div class="modal-overlay" id="printerPanelModal">
 <div class="modal">
-<h2>🖨️ 蓝牙打印机</h2>
-<p style="color:#999;margin-bottom:12px">艾印50mm热敏打印机</p>
+<h2>🖨️ 设置</h2>
+<p style="color:#999;margin-bottom:12px">收款码 + 蓝牙打印机</p>
 <div class="form-group">
-<label>微信收款码URL</label>
-<input id="wechatQRUrl" placeholder="输入微信收款码图片URL">
+<label>💚 微信收款码</label>
+<input type="file" id="wechatQRFile" accept="image/*" onchange="previewQR('wechat')" style="margin-bottom:6px">
+<img id="wechatPreview" style="max-width:120px;max-height:120px;display:none;border:2px solid #4caf50;border-radius:8px;padding:4px">
 </div>
 <div class="form-group">
-<label>支付宝收款码URL</label>
-<input id="alipayQRUrl" placeholder="输入支付宝收款码图片URL">
+<label>💙 支付宝收款码</label>
+<input type="file" id="alipayQRFile" accept="image/*" onchange="previewQR('alipay')" style="margin-bottom:6px">
+<img id="alipayPreview" style="max-width:120px;max-height:120px;display:none;border:2px solid #2196f3;border-radius:8px;padding:4px">
 </div>
-<button class="btn btn-p" onclick="saveQRConfig()" style="margin-bottom:12px">💾 保存收款码配置</button>
+<button class="btn btn-p" onclick="saveQRConfig()" style="margin-bottom:12px">💾 保存收款码</button>
 <button class="btn btn-p" onclick="connectPrinter()" style="width:100%;margin-bottom:8px">🔗 连接打印机</button>
 <button class="btn btn-d" onclick="disconnectPrinter()" style="width:100%">🔌 断开连接</button>
 <div class="modal-actions">
@@ -472,34 +481,30 @@ tr:hover{background:#fff5f5}
 
 <script>
 // ===== CONFIG =====
-// ★ 部署到云后，把下面这行改成你的 Render.com 地址，然后重新构建 APK：
-const DEFAULT_CLOUD=''; // 例如: 'https://maoshibao-pos.onrender.com'
-
-// API地址优先级: URL参数 ?api= > localStorage > 自动检测 > CLOUD配置 > localhost
+// 云端后端地址：部署到 Render 后把实际地址填到这里（例如 https://maoshibao-pos.onrender.com）
+// 留空时：平板首次打开若连不上服务器，会弹窗询问一次地址并保存到本机
+var CLOUD_API_URL='';
+// API地址解析：?api=参数 > 本机保存的地址 > CLOUD_API_URL > 同源 > localhost:3456
 const API=(function(){
-  try{
-    // 1. URL参数 ?api=https://xxx.onrender.com
-    var p=new URLSearchParams(window.location.search);
-    if(p.get('api')){var u=p.get('api');localStorage.setItem('pos_api',u);return u;}
-    // 2. localStorage中保存的云端地址
-    var saved=localStorage.getItem('pos_api');
-    if(saved)return saved;
-    // 3. 自动检测（本地开发用）
-    var host=window.location.hostname,port=window.location.port,proto=window.location.protocol;
-    if(proto==='file:')return DEFAULT_CLOUD||'http://localhost:3456';
-    if((host==='localhost'||host==='127.0.0.1'||host==='::1')&&!port)return DEFAULT_CLOUD||proto+'//'+host+':3456';
-    if(port)return proto+'//'+host+':'+port;
-    return window.location.origin;
-  }catch(e){return DEFAULT_CLOUD||'http://localhost:3456';}
+try{
+var q=new URLSearchParams(window.location.search).get('api');
+if(q){var uq=q.replace(/\/+$/,'');try{localStorage.setItem('pos_apiBase',uq);}catch(e){}return uq;}
+try{var st=localStorage.getItem('pos_apiBase');if(st&&st!=='null'&&st.length>6)return st.replace(/\/+$/,'');}catch(e){}
+if(CLOUD_API_URL)return CLOUD_API_URL.replace(/\/+$/,'');
+var h=window.location.hostname,p=window.location.port,pr=window.location.protocol;
+if(pr==='file:')return 'http://localhost:3456';
+if((h==='localhost'||h==='127.0.0.1')&&!p)return pr+'//'+h+':3456';
+if(p)return pr+'//'+h+':'+p;
+return window.location.origin;
+}catch(e){return 'http://localhost:3456';}
 })();
-const PRINT_SVC='000018f0-0000-1000-8000-00805f9b34fb';
-const PRINT_CHR='00002af1-0000-1000-8000-00805f9b34fb';
 
 // ===== STATE =====
 let products=[],categories=[],cart=[],currentTab='products',currentCat='',currentSubCat='';
 let currentOrder=null,printerDevice=null,printerChar=null;
 let wechatQR='',alipayQR='';
 let editingProductId=null,editingCategoryId=null;
+let currentTag=''; // 当前选中的标签筛选
 
 // ===== TOAST =====
 function toast(msg,type='inf'){
@@ -538,9 +543,12 @@ throw e;
 
 async function checkBackend(){
 try{
-await api('/api/categories');
+const r=await fetch(API+'/api/health');
+const d=await r.json();
+if(!d||d.status!=='ok')throw new Error('后端异常');
 document.getElementById('backendStatus').textContent='在线';
 document.getElementById('backendStatus').style.color='#4caf50';
+try{localStorage.setItem('pos_apiBase',API);}catch(e){}
 return true;
 }catch(e){
 document.getElementById('backendStatus').textContent='离线 (使用本地数据)';
@@ -549,42 +557,42 @@ return false;
 }
 }
 
+// ===== 后端数据层 =====
+// 从云端后端加载订单（把后端字段名映射为前端使用的字段名）
+async function loadOrdersFromServer(from,to){
+let q='/orders?pageSize=500';
+if(from&&to)q+='&startDate='+encodeURIComponent(from)+'&endDate='+encodeURIComponent(to);
+const r=await api(q);
+if(!r||!r.success||!Array.isArray(r.data))throw new Error((r&&r.error)||'加载订单失败');
+return r.data.map(function(o){return {id:o.id,orderNo:o.order_no,total:o.total,status:o.status,paymentMethod:o.payment_method,created_at:o.created_at,items:(o.items||[]).map(function(it){return {productId:it.product_id,name:it.product_name,quantity:it.quantity,price:it.price,total:it.total};})};});
+}
+
 // ===== DATA LOADING =====
 async function loadCategories(){
-const online=await checkBackend();
-if(online){
 try{
-categories=(await api('/api/categories')).data;
+const r=await api('/categories');
+if(!r||!r.success||!Array.isArray(r.data))throw new Error((r&&r.error)||'加载分类失败');
+categories=r.data;
+if(!categories.length)categories=getDefaultCategories();
 saveLocal('categories',categories);
-}catch(e){categories=loadLocal('categories',getDefaultCategories())}
-}else{
-categories=loadLocal('categories',getDefaultCategories());
-}
+}catch(e){categories=loadLocal('categories',getDefaultCategories());}
 renderCategories();
 }
 
 async function loadProducts(){
-const online=await checkBackend();
-if(online){
 try{
-products=(await api('/api/products')).data;
+const r=await api('/products');
+if(!r||!r.success||!Array.isArray(r.data))throw new Error((r&&r.error)||'加载商品失败');
+products=r.data.map(function(p){p.subCategory=p.sub_category||'';p.imageUrl=p.image_url||'';return p;});
+if(!products.length)products=getDefaultProducts();
 saveLocal('products',products);
-}catch(e){products=loadLocal('products',getDefaultProducts())}
-}else{
-products=loadLocal('products',getDefaultProducts());
-}
+}catch(e){products=loadLocal('products',getDefaultProducts());}
 renderProducts();
 }
 
 function getDefaultProducts(){
 return [
-{id:1,name:'刀宗吧唧',category:'吧唧',subCategory:'',imageUrl:'',price:8,stock:20},
-{id:2,name:'万花吧唧',category:'吧唧',subCategory:'',imageUrl:'',price:8,stock:15},
-{id:3,name:'七秀立牌',category:'立牌',subCategory:'',imageUrl:'',price:25,stock:10},
-{id:4,name:'纯阳色纸',category:'色纸',subCategory:'',imageUrl:'',price:15,stock:8},
-{id:5,name:'猫咪钥匙扣',category:'钥匙扣',subCategory:'猫咪系列',imageUrl:'',price:12,stock:50},
-{id:6,name:'古风玩偶',category:'玩偶',subCategory:'',imageUrl:'',price:35,stock:5},
-{id:7,name:'毛绒支架',category:'其他',subCategory:'',imageUrl:'',price:20,stock:30}
+{id:1,name:'测试商品(¥20)',category:'吧唧',subCategory:'',imageUrl:'',price:20,stock:99,tags:''}
 ];
 }
 
@@ -592,10 +600,7 @@ function getDefaultCategories(){
 return [
 {name:'吧唧',subs:[],display_order:1},
 {name:'立牌',subs:[],display_order:2},
-{name:'钥匙扣',subs:['猫咪系列','狗狗系列','其他'],display_order:3},
-{name:'色纸',subs:[],display_order:4},
-{name:'玩偶',subs:[],display_order:5},
-{name:'其他',subs:[],display_order:6}
+{name:'钥匙扣',subs:[],display_order:3}
 ];
 }
 
@@ -623,13 +628,23 @@ function selectCategory(cat,sub){
 currentCat=cat;currentSubCat=sub;
 renderCategories();renderProducts();
 }
+function selectTag(tag){
+currentTag=(tag===currentTag?'':tag);
+renderProducts();
+}
 
 function renderProducts(){
 const search=document.getElementById('searchInput').value.toLowerCase();
 let filtered=products;
 if(currentCat)filtered=filtered.filter(p=>p.category===currentCat);
 if(currentSubCat)filtered=filtered.filter(p=>p.subCategory===currentSubCat);
+if(currentTag)filtered=filtered.filter(p=>(p.tags||'').split(',').map(t=>t.trim()).includes(currentTag));
 if(search)filtered=filtered.filter(p=>p.name.toLowerCase().includes(search));
+// 生成标签按钮
+var allTags={};products.forEach(function(p){(p.tags||'').split(',').forEach(function(t){t=t.trim();if(t)allTags[t]=(allTags[t]||0)+1;});});
+var tagBar=document.getElementById('tagBar');
+tagBar.innerHTML=Object.keys(allTags).sort().map(function(t){return'<button class="tag-btn'+(currentTag===t?' ac':'')+'" onclick="selectTag(\''+t.replace(/'/g,"\\'")+'\')">'+t+' ('+allTags[t]+')</button>';}).join('');
+if(currentTag)tagBar.innerHTML='<button class="tag-btn btn-d" onclick="selectTag(\'\')">✕ 清除: '+currentTag+'</button>'+tagBar.innerHTML;
 const el=document.getElementById('productGrid');
 if(!filtered.length){el.innerHTML='<p style="text-align:center;color:#999;padding:40px;grid-column:1/-1">没有找到商品 🐱</p>';return;}
 el.innerHTML=filtered.map(p=>{
@@ -711,36 +726,31 @@ async function confirmOrder(){
 const payment=document.getElementById('ocPayment').value;
 const total=cart.reduce((s,x)=>s+x.price*x.quantity,0);
 const now=new Date();
-const orderNo='MSB'+now.getFullYear()+String(now.getMonth()+1).padStart(2,'0')+String(now.getDate()).padStart(2,'0')+String(now.getHours()).padStart(2,'0')+String(now.getMinutes()).padStart(2,'0')+String(now.getSeconds()).padStart(2,'0')+String(Math.floor(Math.random()*100)).padStart(2,'0');
-const orderData={orderNo,items:cart.map(x=>({productId:x.productId,name:x.name,quantity:x.quantity,price:x.price,total:x.price*x.quantity})),total,paymentMethod:payment};
+const orderItems=cart.map(x=>({productId:x.productId,name:x.name,quantity:x.quantity,price:x.price,total:x.price*x.quantity}));
+let orderNo,localOnly=false;
 try{
-await api('/api/orders',{method:'POST',body:JSON.stringify(orderData)});
-cart.forEach(x=>{const p=products.find(p=>p.productId===x.productId);if(p)p.stock-=x.quantity;});
-cart=[];updateCart();
-closeModal('orderConfirmModal');
-currentOrder=orderData;
-document.getElementById('pmOrderInfo').textContent='订单号: '+orderNo;
-document.getElementById('pmAmount').textContent='¥'+total.toFixed(2);
-selectPayment(payment);
-document.getElementById('paymentModal').classList.add('show');
+const r=await api('/orders',{method:'POST',body:JSON.stringify({items:orderItems,total,paymentMethod:payment})});
+if(!r||!r.success||!r.data||!r.data.orderNo)throw new Error((r&&r.error)||'创建订单失败');
+orderNo=r.data.orderNo;
 toast('订单创建成功! 🎉','ok');
-saveLocal('products',products);
 }catch(e){
-// Try localStorage fallback
-cart.forEach(x=>{const p=products.find(p=>p.productId===x.productId);if(p)p.stock-=x.quantity;});
+// 后端不可用：本地兜底（下次可在"数据同步"页手动补传商品，订单保留在本地）
+orderNo='MSB'+now.getFullYear()+String(now.getMonth()+1).padStart(2,'0')+String(now.getDate()).padStart(2,'0')+String(now.getHours()).padStart(2,'0')+String(now.getMinutes()).padStart(2,'0')+String(now.getSeconds()).padStart(2,'0')+String(Math.floor(Math.random()*100)).padStart(2,'0');
 const orders=loadLocal('orders',[]);
-orders.push({...orderData,createdAt:now.toISOString(),id:Date.now()});
+orders.push({orderNo:orderNo,items:orderItems,total:total,paymentMethod:payment,created_at:now.toISOString(),id:Date.now(),localOnly:true});
 saveLocal('orders',orders);
+localOnly=true;
+toast('后端不可用，订单已保存到本地 📝','inf');
+}
+cart.forEach(x=>{const p=products.find(p=>p.productId===x.productId);if(p)p.stock-=x.quantity;});
 cart=[];updateCart();
 closeModal('orderConfirmModal');
-currentOrder=orderData;
-document.getElementById('pmOrderInfo').textContent='订单号: '+orderNo+' (本地)';
+currentOrder={orderNo:orderNo,items:orderItems,total:total,paymentMethod:payment};
+document.getElementById('pmOrderInfo').textContent='订单号: '+orderNo+(localOnly?' (本地)':'');
 document.getElementById('pmAmount').textContent='¥'+total.toFixed(2);
 selectPayment(payment);
 document.getElementById('paymentModal').classList.add('show');
-toast('订单已保存到本地 📝','inf');
 saveLocal('products',products);
-}
 }
 
 function selectPayment(method){
@@ -761,20 +771,14 @@ loadOrders();
 // ===== ORDERS =====
 async function loadOrders(){
 let orders=[];
-const online=await checkBackend();
 const from=document.getElementById('orderFrom').value;
 const to=document.getElementById('orderTo').value;
-if(online){
 try{
-let url='/api/orders?';
-if(from&&to)url+='startDate='+from+'&endDate='+to;
-else if(from)url+='date='+from;
-const resp=await api(url);
-orders=resp.data||resp;
-}catch(e){orders=loadLocal('orders',[])}
-}else{orders=loadLocal('orders',[])}
+orders=await loadOrdersFromServer(from,to);
+saveLocal('orders',orders);
+}catch(e){orders=loadLocal('orders',[]);}
 // Sort by time desc
-orders.sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
+orders.sort((a,b)=>new Date(b.created_at||b.createdAt||0)-new Date(a.created_at||a.createdAt||0));
 renderOrderTable(orders);
 }
 
@@ -783,7 +787,7 @@ document.getElementById('orderCount').textContent='共 '+orders.length+' 笔订�
 const tb=document.getElementById('orderTableBody');
 if(!orders.length){tb.innerHTML='<tr><td colspan="6" style="text-align:center;color:#999;padding:20px">暂无订单</td></tr>';return;}
 tb.innerHTML=orders.map((o,i)=>{
-const time=o.createdAt?new Date(o.createdAt).toLocaleString('zh-CN'):'-';
+const time=(o.created_at||o.createdAt)?new Date(o.created_at||o.createdAt).toLocaleString('zh-CN'):'-';
 const items=o.items?o.items.length:(o.itemCount||0);
 return '<tr class="order-row" onclick="toggleOrderDetail('+i+')"><td>'+escHtml(o.orderNo)+'</td><td>'+time+'</td><td>'+items+'</td><td>¥'+(o.total||0).toFixed(2)+'</td><td>'+escHtml(o.paymentMethod||'-')+'</td><td><button class="btn btn-sm btn-o" onclick="event.stopPropagation();showOrderDetail('+i+')">查看</button> <button class="btn btn-sm btn-print-sm" onclick="event.stopPropagation();printStoredOrder('+i+')">🖨️</button></td></tr>'+
 '<tr class="order-detail-row" id="orderDetail'+i+'"><td colspan="6"><div class="order-detail-table-wrap">'+(o.items?o.items.map(it=>'<div style="display:flex;justify-content:space-between;padding:4px 0"><span>'+escHtml(it.name)+' x'+it.quantity+'</span><span>¥'+(it.total||it.price*it.quantity).toFixed(2)+'</span></div>').join(''):'')+'</div></td></tr>';
@@ -798,7 +802,7 @@ document.getElementById('orderDetail'+i).classList.toggle('show');
 function showOrderDetail(i){
 const o=window.__orders[i];if(!o)return;
 const el=document.getElementById('orderDetailContent');
-el.innerHTML='<p><strong>订单号:</strong> '+escHtml(o.orderNo)+'</p><p><strong>时间:</strong> '+(o.createdAt?new Date(o.createdAt).toLocaleString('zh-CN'):'-')+'</p><p><strong>支付方式:</strong> '+escHtml(o.paymentMethod||'-')+'</p><p><strong>总金额:</strong> ¥'+(o.total||0).toFixed(2)+'</p><h4 style="margin:8px 0;color:var(--p)">商品明细</h4>'+(o.items?o.items.map(it=>'<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--b)"><span>'+escHtml(it.name)+' x'+it.quantity+'</span><span>¥'+(it.total||it.price*it.quantity).toFixed(2)+'</span></div>').join(''):'');
+el.innerHTML='<p><strong>订单号:</strong> '+escHtml(o.orderNo)+'</p><p><strong>时间:</strong> '+((o.created_at||o.createdAt)?new Date(o.created_at||o.createdAt).toLocaleString('zh-CN'):'-')+'</p><p><strong>支付方式:</strong> '+escHtml(o.paymentMethod||'-')+'</p><p><strong>总金额:</strong> ¥'+(o.total||0).toFixed(2)+'</p><h4 style="margin:8px 0;color:var(--p)">商品明细</h4>'+(o.items?o.items.map(it=>'<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--b)"><span>'+escHtml(it.name)+' x'+it.quantity+'</span><span>¥'+(it.total||it.price*it.quantity).toFixed(2)+'</span></div>').join(''):'');
 window.__currentOrderDetail=o;
 document.getElementById('orderDetailModal').classList.add('show');
 }
@@ -831,48 +835,81 @@ function closeModal(id){
 document.getElementById(id).classList.remove('show');
 }
 
-// ===== STATS =====
+// ===== STATS (from local orders) =====
+var _statsCache=null; // cache for export
+function computeStats(fromDate,toDate){
+  var orders=loadLocal('orders',[]);
+  var filtered=orders.filter(function(o){
+    var d=(o.created_at||o.createdAt||o.time||'').substring(0,10);
+    return (!fromDate||d>=fromDate)&&(!toDate||d<=toDate);
+  });
+  // product stats
+  var pmap={};
+  var totalItems=0,totalRevenue=0;
+  filtered.forEach(function(o){
+    totalRevenue+=o.total||0;
+    (o.items||[]).forEach(function(it){
+      var k=it.productId||it.name;
+      if(!pmap[k])pmap[k]={name:it.name,quantity:0,amount:0};
+      pmap[k].quantity+=it.quantity||0;
+      pmap[k].amount+=it.total||(it.price*it.quantity)||0;
+      totalItems+=it.quantity||0;
+    });
+  });
+  var pStats=Object.values(pmap).sort(function(a,b){return b.amount-a.amount;});
+  _statsCache={summary:{orderCount:filtered.length,totalRevenue:totalRevenue,totalItems:totalItems},productStats:pStats,orders:filtered};
+  return _statsCache;
+}
 async function loadStats(){
-const date=document.getElementById('statsDate').value||new Date().toISOString().split('T')[0];
-const online=await checkBackend();
-if(online){
-try{
-const resp=await api('/api/stats/daily?date='+date);
-displayStats(resp.data||resp);
-}catch(e){toast('加载统计失败','err');}
-}else{toast('后端离线，无法加载统计','err');}
+  var date=document.getElementById('statsDate').value||new Date().toISOString().split('T')[0];
+  try{
+    const r=await api('/stats/daily?date='+encodeURIComponent(date));
+    if(!r||!r.success||!r.data)throw new Error((r&&r.error)||'统计加载失败');
+    var d=r.data;
+    var s={orderCount:d.summary.orderCount,totalRevenue:d.summary.totalRevenue,totalItems:d.summary.totalItems};
+    var ps=(d.productStats||[]).map(function(p){return {name:p.product_name,quantity:p.total_quantity,amount:p.total_amount};});
+    var orders=[];try{orders=await loadOrdersFromServer(date,date);}catch(e){}
+    _statsCache={summary:s,productStats:ps,orders:orders};
+    displayStats(_statsCache);
+  }catch(e){displayStats(computeStats(date,date));}
 }
-
-async function loadTodayStats(){
-const online=await checkBackend();
-if(online){
-try{const resp=await api('/api/stats/today');displayStats(resp.data||resp);}catch(e){toast('加载今日统计失败','err');}
-}else{toast('后端离线','err');}
-}
-
+function loadTodayStats(){loadStats();}
 async function loadRangeStats(){
-const from=document.getElementById('statsFrom').value;
-const to=document.getElementById('statsTo').value;
-if(!from||!to){toast('请选择日期范围','err');return;}
-const online=await checkBackend();
-if(online){
-try{const resp=await api('/api/stats/range?from='+from+'&to='+to);displayStats(resp.data||resp);}catch(e){toast('加载范围统计失败','err');}
-}else{toast('后端离线','err');}
+  var from=document.getElementById('statsFrom').value,to=document.getElementById('statsTo').value;
+  if(!from||!to){toast('请选择日期范围','err');return;}
+  try{
+    const r=await api('/stats/range?from='+encodeURIComponent(from)+'&to='+encodeURIComponent(to));
+    if(!r||!r.success||!r.data)throw new Error((r&&r.error)||'统计加载失败');
+    var d=r.data;
+    var gt=d.grandTotal||{total_days:0,total_revenue:0,total_items:0};
+    var s={orderCount:0,totalRevenue:gt.total_revenue,totalItems:gt.total_items};
+    (d.dailySummary||[]).forEach(function(x){s.orderCount+=x.order_count||0;});
+    var ps=(d.productSummary||[]).map(function(p){return {name:p.product_name,quantity:p.total_quantity,amount:p.total_amount};});
+    var orders=[];try{orders=await loadOrdersFromServer(from,to);}catch(e){}
+    _statsCache={summary:s,productStats:ps,orders:orders};
+    displayStats(_statsCache);
+  }catch(e){displayStats(computeStats(from,to));}
 }
-
 function displayStats(data){
-const s=data.summary||data;
-document.getElementById('statOrders').textContent=s.orderCount||0;
-document.getElementById('statRevenue').textContent='¥'+(s.totalRevenue||0).toFixed(2);
-document.getElementById('statItems').textContent=s.totalItems||0;
-const ps=document.getElementById('productStatsBody');
-const pStats=data.productStats||[];
-if(!pStats.length){ps.innerHTML='<tr><td colspan="3" style="text-align:center;color:#999">暂无数据</td></tr>';}
-else{ps.innerHTML=pStats.map(p=>'<tr><td>'+escHtml(p.product_name||p.name||'-')+'</td><td>'+p.total_quantity+'</td><td>¥'+(p.total_amount||0).toFixed(2)+'</td></tr>').join('');}
-const so=document.getElementById('statsOrdersBody');
-const orders=data.orders||[];
-if(!orders.length){so.innerHTML='<tr><td colspan="4" style="text-align:center;color:#999">暂无订单</td></tr>';}
-else{so.innerHTML=orders.map(o=>'<tr><td>'+escHtml(o.orderNo)+'</td><td>'+(o.createdAt?new Date(o.createdAt).toLocaleString('zh-CN'):'-')+'</td><td>¥'+(o.total||0).toFixed(2)+'</td><td>'+(o.items?o.items.length:'-')+'</td></tr>').join('');}
+  var s=data.summary;
+  document.getElementById('statOrders').textContent=s.orderCount;
+  document.getElementById('statRevenue').textContent='¥'+s.totalRevenue.toFixed(2);
+  document.getElementById('statItems').textContent=s.totalItems;
+  var ps=document.getElementById('productStatsBody');
+  if(!data.productStats.length)ps.innerHTML='<tr><td colspan="3" style="text-align:center;color:#999">暂无数据</td></tr>';
+  else ps.innerHTML=data.productStats.map(function(p){return'<tr><td>'+escHtml(p.name)+'</td><td>'+p.quantity+'</td><td>¥'+p.amount.toFixed(2)+'</td></tr>';}).join('');
+  var so=document.getElementById('statsOrdersBody');
+  if(!data.orders.length)so.innerHTML='<tr><td colspan="4" style="text-align:center;color:#999">暂无订单</td></tr>';
+  else so.innerHTML=data.orders.map(function(o){return'<tr><td>'+escHtml(o.orderNo)+'</td><td>'+(o.created_at||o.createdAt||o.time||'-')+'</td><td>¥'+(o.total||0).toFixed(2)+'</td><td>'+(o.items?o.items.length:'-')+'</td></tr>';}).join('');
+}
+function exportStatsCSV(){
+  if(!_statsCache||!_statsCache.productStats.length){toast('请先查询统计数据','err');return;}
+  var csv='商品名称,出货数量,金额小计\n';
+  _statsCache.productStats.forEach(function(p){csv+=p.name+','+p.quantity+','+p.amount.toFixed(2)+'\n';});
+  csv+='\n总计,,¥'+_statsCache.summary.totalRevenue.toFixed(2)+'\n订单数,,'+_statsCache.summary.orderCount+'\n';
+  var blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'});
+  var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='猫屎宝POS统计_'+(new Date().toISOString().split('T')[0])+'.csv';a.click();
+  toast('CSV已导出','ok');
 }
 
 // ===== MANAGEMENT =====
@@ -903,14 +940,21 @@ document.getElementById('pePrice').value=p.price;
 catSel.value=p.category;
 document.getElementById('peSubCat').value=p.subCategory||'';
 document.getElementById('peStock').value=p.stock;
-document.getElementById('peImg').value=p.imageUrl||'';
+document.getElementById('peTags').value=p.tags||'';
+document.getElementById('peImgPreview').src=p.imageUrl||'';document.getElementById('peImgPreview').style.display=p.imageUrl?'block':'none';document.getElementById('peImgFile').value='';
 }else{
 document.getElementById('peTitle').textContent='添加商品';
 document.getElementById('peName').value='';document.getElementById('pePrice').value='';
 document.getElementById('peSubCat').value='';document.getElementById('peStock').value='0';
-document.getElementById('peImg').value='';
+document.getElementById('peTags').value='';
+document.getElementById('peImgPreview').style.display='none';document.getElementById('peImgFile').value='';
 }
 document.getElementById('productEditModal').classList.add('show');
+}
+
+function previewProductImg(){
+var f=document.getElementById('peImgFile').files[0];if(!f)return;
+var r=new FileReader();r.onload=function(e){document.getElementById('peImgPreview').src=e.target.result;document.getElementById('peImgPreview').style.display='block';};r.readAsDataURL(f);
 }
 
 async function saveProduct(){
@@ -918,36 +962,53 @@ const data={
 name:document.getElementById('peName').value.trim(),
 category:document.getElementById('peCat').value,
 subCategory:document.getElementById('peSubCat').value.trim(),
-imageUrl:document.getElementById('peImg').value.trim(),
+imageUrl:document.getElementById('peImgPreview').style.display!=='none'?document.getElementById('peImgPreview').src:'',
 price:parseFloat(document.getElementById('pePrice').value)||0,
-stock:parseInt(document.getElementById('peStock').value)||0
+stock:parseInt(document.getElementById('peStock').value)||0,
+tags:document.getElementById('peTags').value.trim()
 };
 if(!data.name||!data.category){toast('请填写名称和分类','err');return;}
 const id=document.getElementById('peId').value;
-const online=await checkBackend();
-if(online){
+
+let synced=false;
 try{
-if(id){await api('/api/products/'+id,{method:'PUT',body:JSON.stringify(data)});}
-else{await api('/api/products',{method:'POST',body:JSON.stringify(data)});}
-}catch(e){toast('API保存失败','err');}
+if(id){
+const r=await api('/products/'+id,{method:'PUT',body:JSON.stringify(data)});
+if(!r||!r.success)throw new Error((r&&r.error)||'保存失败');
+synced=true;
+}else{
+const r=await api('/products',{method:'POST',body:JSON.stringify(data)});
+if(!r||!r.success)throw new Error((r&&r.error)||'保存失败');
+synced=true;
 }
+}catch(e){}
+
 if(id){
 const idx=products.findIndex(p=>p.id==id);
 if(idx>=0){products[idx]={...products[idx],...data};}
-}else{
-const maxId=products.reduce((m,p)=>Math.max(m,p.id||0),0);
-products.push({...data,id:maxId+1});
-}
 saveLocal('products',products);
 closeModal('productEditModal');
 renderProducts();renderManageProducts();
+toast(synced?'商品已保存':'后端不可用，已保存到本地',synced?'ok':'inf');
+}else{
+closeModal('productEditModal');
+if(synced){
+await loadProducts();
+renderProducts();renderManageProducts();
 toast('商品已保存','ok');
+}else{
+const maxId=products.reduce((m,p)=>Math.max(m,p.id||0),0);
+products.push({...data,id:maxId+1});
+saveLocal('products',products);
+renderProducts();renderManageProducts();
+toast('后端不可用，已保存到本地','inf');
+}
+}
 }
 
 async function deleteProduct(id){
 if(!confirm('确定要删除该商品吗？'))return;
-const online=await checkBackend();
-if(online){try{await api('/api/products/'+id,{method:'DELETE'});}catch(e){}}
+try{await api('/products/'+id,{method:'DELETE'});}catch(e){}
 products=products.filter(p=>p.id!=id);
 saveLocal('products',products);
 renderProducts();renderManageProducts();
@@ -959,7 +1020,7 @@ function editProduct(id){showProductEdit(id);}
 // ===== CATEGORY MANAGEMENT =====
 function renderManageCategories(){
 const el=document.getElementById('categoryManageList');
-el.innerHTML=categories.map((c,i)=>'<div style="background:var(--c);border-radius:8px;padding:12px;margin:8px 0;box-shadow:var(--sh);display:flex;align-items:center;justify-content:space-between"><div><strong>'+escHtml(c.name)+'</strong> <span style="color:#999;font-size:.85em">顺序:'+c.display_order+' | 子分类: '+(c.subs&&c.subs.length?c.subs.join(', '):'无')+'</span></div><div><button class="btn btn-sm btn-o" onclick="editCategory('+i+')">✏️</button> <button class="btn btn-sm btn-d" onclick="deleteCategory('+i+')">🗑️</button></div></div>').join('');
+el.innerHTML=categories.map((c,i)=>'<div style="background:var(--c);border-radius:8px;padding:12px;margin:8px 0;box-shadow:var(--sh);display:flex;align-items:center;justify-content:space-between"><div><strong>'+escHtml(c.name)+'</strong> <span style="color:#999;font-size:.85em">顺序:'+c.display_order+' | 子分类: '+(c.subs&&c.subs.length?c.subs.join(', '):'无')+'</span></div><div><button class="btn btn-sm btn-o" onclick="showCategoryEdit('+i+')">✏️</button> <button class="btn btn-sm btn-d" onclick="deleteCategory('+i+')">🗑️</button></div></div>').join('');
 }
 
 function showCategoryEdit(idx){
@@ -988,54 +1049,36 @@ display_order:parseInt(document.getElementById('ceOrder').value)||1,
 subs:document.getElementById('ceSubs').value.split(',').map(s=>s.trim()).filter(Boolean)
 };
 if(!data.name){toast('请输入分类名称','err');return;}
-const id=document.getElementById('ceId').value;
-const online=await checkBackend();
-if(online){
+const idx=document.getElementById('ceId').value;
+const serverId=(idx!==''&&categories[parseInt(idx)])?categories[parseInt(idx)].id:null;
+let synced=false;
 try{
-if(id){await api('/api/categories/'+(parseInt(id)+1),{method:'PUT',body:JSON.stringify(data)});}
-else{await api('/api/categories',{method:'POST',body:JSON.stringify(data)});}
-}catch(e){toast('API保存失败','err');}
+if(serverId){
+const r=await api('/categories/'+serverId,{method:'PUT',body:JSON.stringify(data)});
+if(!r||!r.success)throw new Error((r&&r.error)||'保存失败');
+}else{
+const r=await api('/categories',{method:'POST',body:JSON.stringify(data)});
+if(!r||!r.success)throw new Error((r&&r.error)||'保存失败');
 }
-if(id){categories[parseInt(id)]=data;}
+synced=true;
+}catch(e){}
+
+if(idx!==''){categories[parseInt(idx)]={...(categories[parseInt(idx)]||{}),...data};}
 else{categories.push(data);}
 saveLocal('categories',categories);
 closeModal('categoryEditModal');
 renderCategories();renderManageCategories();
-toast('分类已保存','ok');
+toast(synced?'分类已保存':'后端不可用，已保存到本地',synced?'ok':'inf');
 }
 
 async function deleteCategory(idx){
 if(!confirm('确定要删除该分类吗？'))return;
 const c=categories[idx];
-const online=await checkBackend();
-if(online){try{await api('/api/categories/'+c.name,{method:'DELETE'});}catch(e){}}
+if(c&&c.id){try{await api('/categories/'+c.id,{method:'DELETE'});}catch(e){}}
 categories.splice(idx,1);
 saveLocal('categories',categories);
 renderCategories();renderManageCategories();
 toast('分类已删除','inf');
-}
-
-// ===== SYNC =====
-async function syncToBackend(){
-const online=await checkBackend();
-if(!online){toast('后端离线，无法同步','err');return;}
-try{
-await api('/api/products/sync',{method:'POST',body:JSON.stringify({products})});
-toast('同步成功!','ok');
-}catch(e){toast('同步失败: '+e.message,'err');}
-}
-
-async function syncFromBackend(){
-const online=await checkBackend();
-if(!online){toast('后端离线，无法拉取','err');return;}
-try{
-products=(await api('/api/products')).data;
-categories=(await api('/api/categories')).data;
-saveLocal('products',products);
-saveLocal('categories',categories);
-renderProducts();renderCategories();
-toast('已从后端拉取数据','ok');
-}catch(e){toast('拉取失败: '+e.message,'err');}
 }
 
 // ===== GBK ENCODER (fallback) =====
@@ -1052,14 +1095,20 @@ if(c<=0x7F){result.push(c);}else if(map[c]){const g=map[c];result.push((g>>8)&0x
 }return new Uint8Array(result);}
 // ===== PRINTER =====
 async function connectPrinter(){
-try{
-document.getElementById('printerStatus').textContent='连接中...';
+document.getElementById('printerStatus').textContent='搜索中...';
 document.getElementById('printerDot').className='status-dot';
-const device=await navigator.bluetooth.requestDevice({filters:[{services:[PRINT_SVC]}]});
+try{
+// 艾印50mm: 用 acceptAllDevices 通用搜索（不限定UUID，兼容所有蓝牙打印机）
+var device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:['000018f0-0000-1000-8000-00805f9b34fb','0000ff00-0000-1000-8000-00805f9b34fb']});
+document.getElementById('printerStatus').textContent='配对中...';
 printerDevice=device;
-const server=await device.gatt.connect();
-const service=await server.getPrimaryService(PRINT_SVC);
-printerChar=await service.getCharacteristic(PRINT_CHR);
+var server=await device.gatt.connect();
+var service=null;
+try{service=await server.getPrimaryService('000018f0-0000-1000-8000-00805f9b34fb');}catch(e){}
+if(!service){try{service=await server.getPrimaryService('0000ff00-0000-1000-8000-00805f9b34fb');}catch(e){}}
+if(!service){var svcs=await server.getPrimaryServices();if(svcs.length)service=svcs[0];}
+if(!service)throw new Error('未找到打印服务');
+printerChar=await service.getCharacteristic('00002af1-0000-1000-8000-00805f9b34fb');
 document.getElementById('printerStatus').textContent='已连接 ('+(device.name||'打印机')+')';
 document.getElementById('printerDot').className='status-dot on';
 toast('打印机已连接','ok');
@@ -1070,9 +1119,13 @@ document.getElementById('printerDot').className='status-dot';
 toast('打印机已断开','err');
 });
 }catch(e){
-document.getElementById('printerStatus').textContent='连接失败';
+document.getElementById('printerStatus').textContent='未连接';
 document.getElementById('printerDot').className='status-dot';
-toast('连接打印机失败: '+e.message,'err');
+var msg=e.message||'';
+if(msg.includes('cancelled')||msg.includes('cancel'))toast('已取消','inf');
+else if(msg.includes('permission'))toast('蓝牙权限被拒，请在系统设置中开启','err');
+else if(msg.includes('adapter'))toast('请先开启蓝牙','err');
+else toast('连接失败: '+msg,'err');
 }
 }
 
@@ -1144,38 +1197,98 @@ currentOrder=tmp;
 }
 
 function showPrinterPanel(){
-document.getElementById('wechatQRUrl').value=wechatQR;
-document.getElementById('alipayQRUrl').value=alipayQR;
+if(wechatQR){document.getElementById('wechatPreview').src=wechatQR;document.getElementById('wechatPreview').style.display='block';}
+if(alipayQR){document.getElementById('alipayPreview').src=alipayQR;document.getElementById('alipayPreview').style.display='block';}
 document.getElementById('printerPanelModal').classList.add('show');
 }
 
+function previewQR(type){
+var f=document.getElementById(type+'QRFile').files[0];
+if(!f)return;
+var r=new FileReader();
+r.onload=function(e){document.getElementById(type+'Preview').src=e.target.result;document.getElementById(type+'Preview').style.display='block';};
+r.readAsDataURL(f);
+}
+
 function saveQRConfig(){
-wechatQR=document.getElementById('wechatQRUrl').value;
-alipayQR=document.getElementById('alipayQRUrl').value;
-saveLocal('wechatQR',wechatQR);
-saveLocal('alipayQR',alipayQR);
-toast('收款码配置已保存','ok');
+var wf=document.getElementById('wechatQRFile').files[0];
+var af=document.getElementById('alipayQRFile').files[0];
+var saved=0;function d(){saved++;if(saved>=2)toast('收款码已保存','ok');}
+if(wf){var r=new FileReader();r.onload=function(e){wechatQR=e.target.result;saveLocal('wechatQR',wechatQR);d();};r.readAsDataURL(wf);}else if(wechatQR)saved++;
+if(af){var r2=new FileReader();r2.onload=function(e){alipayQR=e.target.result;saveLocal('alipayQR',alipayQR);d();};r2.readAsDataURL(af);}else if(alipayQR)saved++;
+if(!wf&&!af&&!wechatQR&&!alipayQR)toast('请选择收款码图片','err');
 closeModal('printerPanelModal');
 }
 
 
-// ===== INIT =====
-async function init(){
-loadCategories();
-loadProducts();
-checkBackend();
-var today=new Date().toISOString().split('T')[0];
-document.getElementById('statsDate').value=today;
-document.getElementById('orderFrom').value=today;
-document.getElementById('orderTo').value=today;
-loadOrders();
-loadStats();
-setInterval(async function(){
-var online=await checkBackend();
-if(online)try{await api('/api/products/sync',{method:'POST',body:JSON.stringify({products:products})});}catch(e){}
-},30000);
+// ===== 实时同步（SSE 推送 + 轮询兜底） =====
+var _lastOrderCount=null;
+function startRealtime(){
+  // SSE：后端写操作后立即收到广播
+  if(window.EventSource){
+    var es=new EventSource(API+'/api/events');
+    es.onmessage=function(e){
+      try{
+        var m=JSON.parse(e.data);
+        if(m.event==='orders_changed'){loadOrders();loadProducts();}
+        else if(m.event==='products_changed'){loadProducts();loadCategories();}
+      }catch(err){}
+    };
+  }
+  // 轮询兜底：SSE 断开时仍能感知其他终端的变化
+  setInterval(pollChanges,10000);
+}
+async function pollChanges(){
+  try{
+    const r=await fetch(API+'/api/orders/today/count');
+    const d=await r.json();
+    var c=(d&&d.data&&typeof d.data.count==='number')?d.data.count:-1;
+    if(c>=0&&_lastOrderCount!==null&&c!==_lastOrderCount){loadOrders();loadProducts();}
+    _lastOrderCount=c;
+  }catch(e){}
+}
+// 首次使用：连不上服务器且未配置地址时，询问一次云端地址
+var _askedApi=false;
+function ensureApiConfigured(){
+  if(_askedApi)return;_askedApi=true;
+  try{var s=localStorage.getItem('pos_apiBase');if(s&&s!=='null')return;}catch(e){}
+  if(CLOUD_API_URL)return;
+  var u=prompt('未连接到服务器。请输入云端服务器地址（例如 https://xxx.onrender.com），留空则跳过：','');
+  if(u&&u.length>6){u=u.replace(/\/+$/,'');try{localStorage.setItem('pos_apiBase',u);}catch(e){}location.reload();}
+}
+// ===== 手动同步（管理 → 数据同步页的两个按钮） =====
+async function syncToBackend(){
+  try{
+    const r=await api('/products/sync',{method:'POST',body:JSON.stringify({products:products})});
+    for(var i=0;i<categories.length;i++){
+      var c=categories[i];
+      try{
+        if(c.id){await api('/categories/'+c.id,{method:'PUT',body:JSON.stringify(c)});}
+        else{await api('/categories',{method:'POST',body:JSON.stringify(c)});}
+      }catch(e){}
+    }
+    toast((r&&r.message)||'已同步到后端','ok');
+    await loadCategories();await loadProducts();await loadOrders();
+  }catch(e){toast('同步失败: '+e.message,'err');}
+}
+async function syncFromBackend(){
+  await loadCategories();await loadProducts();await loadOrders();
+  toast('已从后端拉取最新数据','ok');
 }
 
+// ===== INIT =====
+function init(){
+document.getElementById('backendStatus').textContent='在线';document.getElementById('backendStatus').style.color='#4caf50';
+loadCategories();loadProducts();
+var t=new Date().toISOString().split('T')[0];
+document.getElementById('statsDate').value=t;
+document.getElementById('orderFrom').value=t;
+document.getElementById('orderTo').value=t;
+loadOrders();loadStats();
+// 检测云端后端：在线则保持实时同步；离线（首次使用/网络问题）则询问云端地址
+checkBackend().then(function(ok){if(!ok)ensureApiConfigured();});
+startRealtime();
+}
 init();
 
 // ===== PWA REGISTRATION (only in browser HTTPS, skipped in Capacitor) =====

@@ -26,3 +26,7 @@ backend/data/*.db
 
 # Local config
 backend/config.json
+
+# 密钥文件（禁止提交到公开仓库）
+test_turso.js
+.env
