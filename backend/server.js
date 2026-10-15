@@ -2,7 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
-const { initDb, IS_CLOUD } = require('./db');
+const { initDb, IS_CLOUD, IS_MYSQL } = require('./db');
 const events = require('./events');
 
 const productsRouter = require('./routes/products');
@@ -44,7 +44,7 @@ app.get('/api/config', (req, res) => {
 
 // ===== 健康检查 =====
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', db: IS_CLOUD ? 'turso' : 'sqlite', timestamp: new Date().toISOString(), port: PORT });
+  res.json({ status: 'ok', db: IS_MYSQL ? 'mysql' : (IS_CLOUD ? 'turso' : 'sqlite'), timestamp: new Date().toISOString(), port: PORT });
 });
 
 // ===== 静态文件服务 =====
@@ -58,9 +58,10 @@ async function main() {
     console.log('');
     console.log('╔══════════════════════════════════════════════╗');
     console.log('║       🐱  猫屎宝 POS 收银系统              ║');
-    console.log('║          版本 v2.2 — 云端互通版            ║');
+    console.log('║          版本 v2.3 — 云端互通版            ║');
     console.log('╠══════════════════════════════════════════════╣');
-    console.log(`║  数据库: ${IS_CLOUD ? '☁️ Turso 云端 (多终端共享)' : '💾 本地 SQLite'}             ║`);
+    const dbLabel = IS_MYSQL ? '🐬 MySQL 云端 (SQLPub)' : (IS_CLOUD ? '☁️ Turso 云端' : '💾 本地 SQLite');
+    console.log(`║  数据库: ${dbLabel}             ║`);
     console.log(`║  端口:   ${String(PORT).padEnd(40)}║`);
     console.log('║  实时推送: /api/events (SSE) 已就绪         ║');
     console.log('╚══════════════════════════════════════════════╝');

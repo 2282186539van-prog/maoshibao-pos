@@ -1,16 +1,19 @@
-# Render.com Blueprint — 猫屎宝POS 云端互通版
+# Render.com Blueprint — 猫屎宝POS 云端互通版（SQLPub MySQL）
 # 在 Render 上点 "New → Blueprint" 连接 GitHub 仓库即可自动部署。
 #
-# ⚠️ 部署后必须在 Render 控制台添加两个环境变量（勿提交到公开仓库）：
+# ⚠️ 部署后必须在 Render 控制台添加以下环境变量（勿提交到公开仓库）：
 #   Environment → Environment Variables → Add Environment Variable
-#     TURSO_URL        = libsql://maoshibao-pos-xxx.turso.io   （你的 Turso 数据库地址）
-#     TURSO_AUTH_TOKEN = <Turso 数据库访问 token>
+#     MYSQL_HOST     = mysql6.sqlpub.com
+#     MYSQL_PORT     = 3311
+#     MYSQL_USER     = juenini
+#     MYSQL_PASSWORD = <你的数据库密码>
+#     MYSQL_DB       = juenini
 
 services:
   - type: web
     name: maoshibao-pos
     env: node
-    region: singapore  # 亚洲区域，延迟最低
+    region: singapore  # 亚洲区域
     plan: free         # 免费套餐
     rootDir: backend   # 使用 backend/ 目录的 package.json
     buildCommand: npm install

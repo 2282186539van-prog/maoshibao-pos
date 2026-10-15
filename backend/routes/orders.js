@@ -1,23 +1,19 @@
 const express = require('express');
 const router = express.Router();
-const { queryAll, queryOne, execute, transaction, lastInsertId } = require('../db');
+const { queryAll, queryOne, execute, transaction, lastInsertId, localDateStr, localDateTimeStr } = require('../db');
 const events = require('../events');
 
-// 服务端生成订单号（避免多终端同一秒撞号；UNIQUE 索引兜底）
+// 服务端生成订单号（按北京时间；UNIQUE 索引兜底防撞号）
 function genOrderNo() {
-  const n = new Date();
-  const p = x => String(x).padStart(2, '0');
-  return 'MSB' + n.getFullYear() + p(n.getMonth() + 1) + p(n.getDate())
-    + p(n.getHours()) + p(n.getMinutes()) + p(n.getSeconds())
-    + String(Math.floor(Math.random() * 1000)).padStart(3, '0');
+  return 'MSB' + localDateTimeStr().split(/[- :]/).join('') + String(Math.floor(Math.random() * 1000)).padStart(3, '0');
 }
 
 // 订单写入事务：插入订单 + 明细 + 扣库存 + 更新日统计
 async function createOrderTx(orderNo, items, total, status, paymentMethod) {
   return transaction(async () => {
     await execute(
-      'INSERT INTO orders (order_no, total, status, payment_method) VALUES (?, ?, ?, ?)',
-      [orderNo, total, status || 'completed', paymentMethod || 'cash']
+      'INSERT INTO orders (order_no, total, status, payment_method, created_at) VALUES (?, ?, ?, ?, ?)',
+      [orderNo, total, status || 'completed', paymentMethod || 'cash', localDateTimeStr()]
     );
     const orderId = lastInsertId();
 
@@ -26,14 +22,15 @@ async function createOrderTx(orderNo, items, total, status, paymentMethod) {
         'INSERT INTO order_items (order_id, product_id, product_name, quantity, price, total) VALUES (?, ?, ?, ?, ?, ?)',
         [orderId, item.productId, item.name, item.quantity, item.price, item.total]
       );
-      // 扣减库存（确保不超卖）
+      // 扣减库存（CASE WHEN 写法兼容 SQLite/MySQL/libSQL）
       await execute(
-        'UPDATE products SET stock = MAX(0, stock - ?), updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-        [item.quantity, item.productId]
+        'UPDATE products SET stock = CASE WHEN stock - ? < 0 THEN 0 ELSE stock - ? END, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+        [item.quantity, item.quantity, item.productId]
       );
     }
 
-    const today = new Date().toISOString().split('T')[0];
+    // 日统计按北京时间归档
+    const today = localDateStr();
     for (const item of items) {
       const existing = await queryOne(
         'SELECT id FROM daily_stats WHERE date = ? AND product_id = ?',
@@ -131,7 +128,7 @@ router.get('/', async (req, res) => {
 // 获取今日订单数量（实时轮询兜底用）
 router.get('/today/count', async (req, res) => {
   try {
-    const today = new Date().toISOString().split('T')[0];
+    const today = localDateStr();
     const result = await queryOne(
       "SELECT COUNT(*) as count FROM orders WHERE date(created_at) = ?",
       [today]
@@ -162,8 +159,20 @@ router.delete('/:id', async (req, res) => {
 
     await transaction(async () => {
       const items = await queryAll('SELECT * FROM order_items WHERE order_id = ?', [req.params.id]);
+      // 恢复库存
       for (const item of items) {
         await execute('UPDATE products SET stock = stock + ? WHERE id = ?', [item.quantity, item.product_id]);
+      }
+      // 回滚日统计（按订单创建日期）
+      const orderDate = String(order.created_at || '').substring(0, 10);
+      for (const item of items) {
+        const ds = await queryOne('SELECT id FROM daily_stats WHERE date = ? AND product_id = ?', [orderDate, item.product_id]);
+        if (ds) {
+          await execute(
+            'UPDATE daily_stats SET total_quantity = CASE WHEN total_quantity - ? < 0 THEN 0 ELSE total_quantity - ? END, total_amount = CASE WHEN total_amount - ? < 0 THEN 0 ELSE total_amount - ? END WHERE id = ?',
+            [item.quantity, item.quantity, item.total, item.total, ds.id]
+          );
+        }
       }
       await execute('DELETE FROM order_items WHERE order_id = ?', [req.params.id]);
       await execute('DELETE FROM orders WHERE id = ?', [req.params.id]);

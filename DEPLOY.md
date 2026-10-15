@@ -31,8 +31,11 @@
 - 连接你的 GitHub 仓库，一键部署（已配置：Root Directory = backend、Start = node server.js）
 - 部署后添加数据库环境变量（**必须做**，否则启动失败）：
   - Environment → Environment Variables：
-    - `TURSO_URL` = 你的 Turso 数据库地址（libsql://maoshibao-pos-xxx.turso.io）
-    - `TURSO_AUTH_TOKEN` = Turso 数据库 token
+    - `MYSQL_HOST` = mysql6.sqlpub.com
+    - `MYSQL_PORT` = 3311
+    - `MYSQL_USER` = juenini
+    - `MYSQL_PASSWORD` = 你的 SQLPub 数据库密码
+    - `MYSQL_DB` = juenini
 - 点击 **Create Web Service** / 重新部署
 
 ### 4. 获取你的云端地址
